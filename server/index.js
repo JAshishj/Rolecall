@@ -1,8 +1,10 @@
-import crypto from 'node:crypto'
 import cors from 'cors'
 import express from 'express'
+import { adminRouter } from './admin.js'
+import { hashToken, newRoomCode, normalizeCode, randomToken } from './auth.js'
 import { claimSeat, releaseSeat } from './claims.js'
 import { pool } from './db.js'
+import { loadBoard } from './roomBoard.js'
 
 const app = express()
 const port = Number(process.env.PORT) || 4000
@@ -11,19 +13,19 @@ const origins = (process.env.CLIENT_ORIGIN || 'http://localhost:5173')
   .map((origin) => origin.trim())
   .filter(Boolean)
 
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
 app.use(cors({ origin: origins }))
 app.use(express.json())
+app.use('/api/admin/rooms/:code', adminRouter)
 
 const asyncRoute = (handler) => (req, res, next) => {
   Promise.resolve(handler(req, res, next)).catch(next)
 }
 
-function hashToken(token) {
-  return crypto.createHash('sha256').update(token).digest('hex')
-}
-
-function normalizeCode(code) {
-  return String(code || '').trim().toUpperCase()
+function validPhone(phone) {
+  const digits = phone.replace(/\D/g, '')
+  return /^[+()\d\s-]+$/.test(phone) && digits.length >= 7 && digits.length <= 15
 }
 
 async function roomByCode(code) {
@@ -37,7 +39,9 @@ async function memberFromRequest(req) {
     return { error: { status: 401, message: 'Join the board first.' } }
   }
 
-  const result = await pool.query('select id, name, room_id from members where token_hash = $1', [hashToken(token)])
+  const result = await pool.query('select id, name, room_id from members where token_hash = $1', [
+    hashToken(token),
+  ])
   if (!result.rowCount) {
     return { error: { status: 401, message: 'Your session is no longer valid. Join again.' } }
   }
@@ -49,6 +53,35 @@ app.get('/health', (req, res) => {
   res.json({ ok: true })
 })
 
+app.post(
+  '/api/rooms',
+  asyncRoute(async (req, res) => {
+    const name = typeof req.body?.name === 'string' ? req.body.name.trim() : ''
+    if (!name || name.length > 80) {
+      return res.status(400).json({ error: 'Room name must be 1–80 characters.' })
+    }
+
+    const adminToken = randomToken()
+
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const code = newRoomCode()
+      try {
+        const result = await pool.query(
+          'insert into rooms (code, name, admin_token_hash) values ($1, $2, $3) returning id, code, name',
+          [code, name, hashToken(adminToken)],
+        )
+        return res.status(201).json({ room: result.rows[0], adminToken })
+      } catch (error) {
+        if (error.code !== '23505') {
+          throw error
+        }
+      }
+    }
+
+    return res.status(500).json({ error: 'Could not generate a room code. Try again.' })
+  }),
+)
+
 app.get(
   '/api/rooms/:code',
   asyncRoute(async (req, res) => {
@@ -57,61 +90,8 @@ app.get(
       return res.status(404).json({ error: 'Room not found. Check the code and try again.' })
     }
 
-    const workshops = await pool.query(
-      'select id, title from workshops where room_id = $1 order by id',
-      [room.id],
-    )
-
-    const roles = await pool.query(
-      `select r.id, r.workshop_id, r.name, r.capacity,
-              m.id as claimant_id, m.name as claimant_name
-         from roles r
-         join workshops w on w.id = r.workshop_id
-         left join claims c on c.role_id = r.id
-         left join members m on m.id = c.member_id
-        where w.room_id = $1
-        order by r.id, m.id`,
-      [room.id],
-    )
-
-    const rolesById = new Map()
-    for (const row of roles.rows) {
-      if (!rolesById.has(row.id)) {
-        rolesById.set(row.id, {
-          id: row.id,
-          workshopId: row.workshop_id,
-          name: row.name,
-          capacity: row.capacity,
-          claimants: [],
-        })
-      }
-      if (row.claimant_id) {
-        rolesById.get(row.id).claimants.push({ id: row.claimant_id, name: row.claimant_name })
-      }
-    }
-
-    const workshopsById = new Map()
-    for (const workshop of workshops.rows) {
-      workshopsById.set(workshop.id, { id: workshop.id, title: workshop.title, roles: [] })
-    }
-
-    for (const role of rolesById.values()) {
-      const workshop = workshopsById.get(role.workshopId)
-      if (workshop) {
-        workshop.roles.push({
-          id: role.id,
-          name: role.name,
-          capacity: role.capacity,
-          claimants: role.claimants,
-        })
-      }
-    }
-
-    res.json({
-      code: room.code,
-      name: room.name,
-      workshops: [...workshopsById.values()],
-    })
+    const workshops = await loadBoard(room.id)
+    res.json({ code: room.code, name: room.name, workshops })
   }),
 )
 
@@ -119,8 +99,17 @@ app.post(
   '/api/rooms/:code/join',
   asyncRoute(async (req, res) => {
     const name = typeof req.body?.name === 'string' ? req.body.name.trim() : ''
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : ''
+    const phone = typeof req.body?.phone === 'string' ? req.body.phone.trim() : ''
+
     if (!name || name.length > 40) {
       return res.status(400).json({ error: 'Enter a name between 1 and 40 characters.' })
+    }
+    if (!EMAIL_PATTERN.test(email) || email.length > 120) {
+      return res.status(400).json({ error: 'Enter a valid email address.' })
+    }
+    if (!validPhone(phone) || phone.length > 25) {
+      return res.status(400).json({ error: 'Enter a valid phone number with 7–15 digits.' })
     }
 
     const room = await roomByCode(req.params.code)
@@ -128,10 +117,10 @@ app.post(
       return res.status(404).json({ error: 'Room not found. Check the code and try again.' })
     }
 
-    const token = crypto.randomBytes(32).toString('hex')
+    const token = randomToken()
     const result = await pool.query(
-      'insert into members (room_id, name, token_hash) values ($1, $2, $3) returning id',
-      [room.id, name, hashToken(token)],
+      'insert into members (room_id, name, email, phone, token_hash) values ($1, $2, $3, $4, $5) returning id',
+      [room.id, name, email, phone, hashToken(token)],
     )
 
     res.status(201).json({ memberId: result.rows[0].id, token })

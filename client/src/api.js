@@ -31,10 +31,17 @@ export function getBoard(code) {
   return request(`/api/rooms/${encodeURIComponent(code)}`)
 }
 
-export function joinRoom(code, name) {
-  return request(`/api/rooms/${encodeURIComponent(code)}/join`, {
+export function createRoom(name) {
+  return request('/api/rooms', {
     method: 'POST',
     body: JSON.stringify({ name }),
+  })
+}
+
+export function joinRoom(code, member) {
+  return request(`/api/rooms/${encodeURIComponent(code)}/join`, {
+    method: 'POST',
+    body: JSON.stringify(member),
   })
 }
 
@@ -49,5 +56,42 @@ export function releaseRole(roleId, token) {
   return request(`/api/roles/${roleId}/claim`, {
     method: 'DELETE',
     headers: { 'x-member-token': token },
+  })
+}
+
+function adminRequest(code, token, path, options = {}) {
+  return request(`/api/admin/rooms/${encodeURIComponent(code)}${path}`, {
+    ...options,
+    headers: { 'x-admin-token': token, ...(options.headers || {}) },
+  })
+}
+
+export function getAdminRoom(code, token) {
+  return adminRequest(code, token, '')
+}
+
+export function createWorkshop(code, token, title) {
+  return adminRequest(code, token, '/workshops', {
+    method: 'POST',
+    body: JSON.stringify({ title }),
+  })
+}
+
+export function addRole(code, token, workshopId, role) {
+  return adminRequest(code, token, `/workshops/${workshopId}/roles`, {
+    method: 'POST',
+    body: JSON.stringify(role),
+  })
+}
+
+export function deleteRole(code, token, workshopId, roleId) {
+  return adminRequest(code, token, `/workshops/${workshopId}/roles/${roleId}`, {
+    method: 'DELETE',
+  })
+}
+
+export function deleteWorkshop(code, token, workshopId) {
+  return adminRequest(code, token, `/workshops/${workshopId}`, {
+    method: 'DELETE',
   })
 }
