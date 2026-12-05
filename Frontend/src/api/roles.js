@@ -1,15 +1,15 @@
-import { request } from './client.js'
+import { request } from "./client.js";
 
 export function claimRole(roleId, token) {
   return request(`/api/roles/${roleId}/claim`, {
-    method: 'POST',
-    headers: { 'x-member-token': token },
-  })
+    method: "POST",
+    headers: { "x-member-token": token },
+  });
 }
 
 export function releaseRole(roleId, token) {
   return request(`/api/roles/${roleId}/claim`, {
-    method: 'DELETE',
-    headers: { 'x-member-token': token },
-  })
+    method: "DELETE",
+    headers: { "x-member-token": token },
+  });
 }

@@ -1,35 +1,35 @@
-import { useState } from 'react'
+import { useState } from "react";
 
-const storageKey = (code) => `rolecall-admin:${code.toUpperCase()}`
+const storageKey = (code) => `rolecall-admin:${code.toUpperCase()}`;
 
 export function readAdminToken(code) {
   try {
-    return localStorage.getItem(storageKey(code)) || ''
+    return localStorage.getItem(storageKey(code)) || "";
   } catch {
-    return ''
+    return "";
   }
 }
 
 export function saveAdminToken(code, token) {
-  localStorage.setItem(storageKey(code), token)
+  localStorage.setItem(storageKey(code), token);
 }
 
 export function clearAdminToken(code) {
-  localStorage.removeItem(storageKey(code))
+  localStorage.removeItem(storageKey(code));
 }
 
 export function useAdminToken(code) {
-  const [token, setToken] = useState(() => readAdminToken(code))
+  const [token, setToken] = useState(() => readAdminToken(code));
 
   function saveToken(value) {
-    saveAdminToken(code, value)
-    setToken(value)
+    saveAdminToken(code, value);
+    setToken(value);
   }
 
   function clearToken() {
-    clearAdminToken(code)
-    setToken('')
+    clearAdminToken(code);
+    setToken("");
   }
 
-  return { token, saveToken, clearToken }
+  return { token, saveToken, clearToken };
 }

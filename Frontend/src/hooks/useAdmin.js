@@ -1,18 +1,18 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   addRole,
   createWorkshop,
   deleteRole,
   deleteWorkshop,
   getAdminRoom,
-} from '../api/admin.js'
+} from "../api/admin.js";
 
 export function useAdmin(roomCode, token, handlers = {}) {
-  const queryClient = useQueryClient()
-  const adminKey = ['admin-room', roomCode]
+  const queryClient = useQueryClient();
+  const adminKey = ["admin-room", roomCode];
 
   function invalidate() {
-    queryClient.invalidateQueries({ queryKey: adminKey })
+    queryClient.invalidateQueries({ queryKey: adminKey });
   }
 
   const roomQuery = useQuery({
@@ -20,55 +20,57 @@ export function useAdmin(roomCode, token, handlers = {}) {
     queryFn: () => getAdminRoom(roomCode, token),
     enabled: Boolean(roomCode && token),
     retry: false,
-  })
+  });
 
   const createWorkshopMutation = useMutation({
     mutationFn: (title) => createWorkshop(roomCode, token, title),
     onSuccess: (data, title) => {
-      handlers.onWorkshopCreated?.(title)
-      invalidate()
+      handlers.onWorkshopCreated?.(title);
+      invalidate();
     },
     onError: (error) => handlers.onActionError?.(error),
-  })
+  });
 
   const addRoleMutation = useMutation({
-    mutationFn: ({ workshopId, role }) => addRole(roomCode, token, workshopId, role),
+    mutationFn: ({ workshopId, role }) =>
+      addRole(roomCode, token, workshopId, role),
     onSuccess: () => {
-      handlers.onRoleAdded?.()
-      invalidate()
+      handlers.onRoleAdded?.();
+      invalidate();
     },
     onError: (error) => {
-      handlers.onActionError?.(error)
-      throw error
+      handlers.onActionError?.(error);
+      throw error;
     },
-  })
+  });
 
   const deleteRoleMutation = useMutation({
-    mutationFn: ({ workshopId, roleId }) => deleteRole(roomCode, token, workshopId, roleId),
+    mutationFn: ({ workshopId, roleId }) =>
+      deleteRole(roomCode, token, workshopId, roleId),
     onSuccess: () => {
-      handlers.onRoleDeleted?.()
-      invalidate()
+      handlers.onRoleDeleted?.();
+      invalidate();
     },
     onError: (error) => {
-      handlers.onActionError?.(error)
-      throw error
+      handlers.onActionError?.(error);
+      throw error;
     },
-  })
+  });
 
   const deleteWorkshopMutation = useMutation({
     mutationFn: (workshopId) => deleteWorkshop(roomCode, token, workshopId),
     onSuccess: () => {
-      handlers.onWorkshopDeleted?.()
-      invalidate()
+      handlers.onWorkshopDeleted?.();
+      invalidate();
     },
     onError: (error) => {
-      handlers.onActionError?.(error)
-      throw error
+      handlers.onActionError?.(error);
+      throw error;
     },
-  })
+  });
 
   function clearAdminCache() {
-    queryClient.removeQueries({ queryKey: adminKey })
+    queryClient.removeQueries({ queryKey: adminKey });
   }
 
   return {
@@ -78,5 +80,5 @@ export function useAdmin(roomCode, token, handlers = {}) {
     deleteRoleMutation,
     deleteWorkshopMutation,
     clearAdminCache,
-  }
+  };
 }

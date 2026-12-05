@@ -1,7 +1,7 @@
 export default function Wordmark() {
   return (
-    <span className="font-display text-[1.6rem] font-bold tracking-[-0.03em]">
+    <span className="font-display text-[3rem] font-bold leading-none tracking-[-0.035em]">
       RoleCall<span className="text-open">.</span>
     </span>
-  )
+  );
 }

@@ -2,7 +2,7 @@
 
 **A club staffing board that keeps the empty seat in plain sight.**
 
-RoleCall was built for the ISTE recruitment task: a one-day MVP that answers one question at a glance — *which workshop role still needs a person?* Organisers can now create their own room, add workshops and roles, and see the contact details of everyone who joined.
+RoleCall answers one question at a glance — *which workshop role still needs a person?* Organisers can create their own room, add workshops and roles, and see the contact details of everyone who joined.
 
 - **Live demo:** **not deployed yet.** Add the Vercel URL here after the deploy steps below.
 - **Demo room:** `DEMO-1234` · board: `https://YOUR-FRONTEND.vercel.app/rooms/DEMO-1234`
@@ -280,6 +280,8 @@ Future work, deliberately left out: organiser accounts and login, member profile
 ## Deploy (free plans)
 
 The app is ready for the existing Vercel + Render + Neon setup. Order matters because each side needs the other's final URL.
+
+> Full step-by-step guide: [`HOSTING.md`](./HOSTING.md)
 
 1. **Neon:** create a project and copy the connection string. In the Neon SQL editor, run the contents of `Backend/schema.sql`, then `Backend/seed.sql`.
 2. **Render:** create a Web Service from this repository with **root directory `Backend`**, build command `npm install`, start command `npm start`, and health check path `/health`.
