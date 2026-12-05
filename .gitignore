@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.env
+.env.local
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+
+# Local build brief, not part of the submitted app.
+ROLECALL_AI_BUILD_GUIDE.md
