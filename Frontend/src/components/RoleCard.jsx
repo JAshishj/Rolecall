@@ -1,4 +1,4 @@
-import { badgeBase, buttonStyles } from './styles.js'
+import { badgeBase, buttonStyles } from '../data/styles.js'
 
 export default function RoleCard({ role, member, busy, onClaim, onRelease }) {
   const mine = member ? role.claimants.some((claimant) => claimant.id === member.memberId) : false

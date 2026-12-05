@@ -11,3 +11,6 @@ export const buttonStyles = {
 
 export const badgeBase =
   'inline-flex flex-none items-center rounded-full px-[9px] py-1 text-[0.68rem] font-bold uppercase tracking-[0.06em] whitespace-nowrap'
+
+export const fieldClass =
+  'w-full min-w-0 rounded-[10px] border border-line-strong bg-[#fffdf8] px-3.5 py-3 text-base text-ink focus:border-accent focus:outline-none focus:ring-[3px] focus:ring-accent/15'

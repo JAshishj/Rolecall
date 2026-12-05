@@ -1,4 +1,4 @@
-import { pool } from './db.js'
+import { pool } from '../config/db.js'
 
 /**
  * Claim one seat.
@@ -7,7 +7,7 @@ import { pool } from './db.js'
  * If two people tap the last seat at the same time, the second transaction
  * waits for the first to commit, then sees the updated count.
  */
-export async function claimSeat({ roleId, memberId, roomId }) {
+async function claimSeat({ roleId, memberId, roomId }) {
   const client = await pool.connect()
 
   try {
@@ -62,7 +62,7 @@ export async function claimSeat({ roleId, memberId, roomId }) {
   }
 }
 
-export async function releaseSeat({ roleId, memberId, roomId }) {
+async function releaseSeat({ roleId, memberId, roomId }) {
   const roleResult = await pool.query(
     `select r.id
        from roles r
@@ -77,4 +77,28 @@ export async function releaseSeat({ roleId, memberId, roomId }) {
 
   await pool.query('delete from claims where role_id = $1 and member_id = $2', [roleId, memberId])
   return { status: 204 }
+}
+
+export async function claimRole(req, res) {
+  const result = await claimSeat({
+    roleId: req.roleId,
+    memberId: req.member.id,
+    roomId: req.member.room_id,
+  })
+  if (result.status === 201) {
+    return res.status(201).json({ ok: true })
+  }
+  return res.status(result.status).json({ error: result.error })
+}
+
+export async function releaseRole(req, res) {
+  const result = await releaseSeat({
+    roleId: req.roleId,
+    memberId: req.member.id,
+    roomId: req.member.room_id,
+  })
+  if (result.status !== 204) {
+    return res.status(result.status).json({ error: result.error })
+  }
+  return res.status(204).end()
 }

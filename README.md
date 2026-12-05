@@ -49,24 +49,24 @@ That single design choice is the idea I can demonstrate and defend: an organiser
 
 | Part | Choice | Where |
 |---|---|---|
-| Browser | React 19, Vite, React Router, Tailwind CSS 4 | `client/` |
-| Data fetching | TanStack Query for board/admin queries, mutations, caching, and refetching | `client/src/main.jsx`, `Board.jsx`, `Admin.jsx` |
-| Server | Node.js, Express 4, `cors` | `server/index.js` |
-| Storage | PostgreSQL via `pg` | `server/db.js`, `server/schema.sql` |
-| Member identity | Random token from Node `crypto`, SHA-256 hash stored in the database | `server/auth.js`, `server/index.js` |
-| Admin identity | Separate random admin key, also stored as a SHA-256 hash | `server/admin.js` |
-| Updates | Query invalidation after writes, 5-second polling, and a Refresh button | `client/src/Board.jsx` |
+| Browser | React 19, Vite, React Router, Tailwind CSS 4 | `Frontend/` |
+| Data fetching | TanStack Query for board/admin queries, mutations, caching, and refetching | `Frontend/src/hooks/`, `Frontend/src/Context/QueryProvider.jsx` |
+| Server | Node.js, Express 4, `cors` | `Backend/server.js`, `Backend/routes/` |
+| Storage | PostgreSQL via `pg` | `Backend/config/db.js`, `Backend/schema.sql` |
+| Member identity | Random token from Node `crypto`, SHA-256 hash stored in the database | `Backend/config/security.js`, `Backend/middleware/verifyMember.js` |
+| Admin identity | Separate random admin key, also stored as a SHA-256 hash | `Backend/middleware/verifyAdmin.js` |
+| Updates | Query invalidation after writes, 5-second polling, and a Refresh button | `Frontend/src/hooks/useBoard.js` |
 
-No ORM, global state library, Socket.IO, or extra architecture layers. TanStack Query is the only state/data layer, and it is used for exactly what it is good at: server state, loading/error states, and refetching after a write.
+The app is a layered client-server monorepo. The backend follows a route → middleware → controller flow with raw SQL and no ORM. The frontend groups files by type: all HTTP calls live under `src/api/`, React Query hooks under `src/hooks/`, and route-level components under `src/Pages/`. TanStack Query remains the only server-state layer, used for loading/error states, caching, and refetching after a write.
 
 ## How one click moves through the app
 
-1. **`client/src/RoleCard.jsx`** — the Claim button calls the handler passed from `Board.jsx`.
-2. **`client/src/Board.jsx`** — `handleClaim` runs a TanStack Query mutation with the member token.
-3. **`client/src/api.js`** — sends `POST /api/roles/:id/claim` with `x-member-token`.
-4. **`server/index.js`** — validates the token, finds the member, and checks the role.
-5. **`server/claims.js`** — opens a transaction, locks the role row with `SELECT ... FOR UPDATE`, counts existing claims, inserts only if a seat is free, then commits or rolls back.
-6. **`GET /api/rooms/:code`** — rebuilds the board from `claims` joined to `members`, so the next fetch shows the new name.
+1. **`Frontend/src/components/RoleCard.jsx`** — the Claim button calls the handler passed from `Board.jsx`.
+2. **`Frontend/src/Pages/Board.jsx`** — `handleClaim` calls the `useBoard` mutation hook with the member token.
+3. **`Frontend/src/api/roles.js`** — `claimRole` sends `POST /api/roles/:id/claim` with `x-member-token`.
+4. **`Backend/routes/roles.js`** — routes the request through `verifyMember`, which finds the member from the token.
+5. **`Backend/controllers/rolesController.js`** — opens a transaction, locks the role row with `SELECT ... FOR UPDATE`, counts existing claims, inserts only if a seat is free, then commits or rolls back.
+6. **`GET /api/rooms/:code`** — `roomsController.js` rebuilds the board from `claims` joined to `members`, so the next fetch shows the new name.
 7. **TanStack Query** — invalidates the board query after the mutation, so the UI redraws from fresh server data.
 
 ### The last-seat race
@@ -75,11 +75,11 @@ Two people can tap the last seat together. The role row is locked before the cou
 
 ### The admin flow
 
-1. `POST /api/rooms` creates a room, a room code, and a one-time admin key. Only the key hash is stored.
+1. `POST /api/rooms` creates a room, a room code, and a one-time admin key. `roomsController.js` stores only the key hash.
 2. The browser saves the key in `localStorage` and opens `/admin/:code`.
-3. Every admin request sends `x-admin-token`. `server/admin.js` hashes it and compares it with the room's stored hash.
-4. The admin dashboard loads `GET /api/admin/rooms/:code`, which is the only endpoint that returns member email and phone.
-5. Adding or deleting workshops and roles uses plain SQL. A role or workshop with claims cannot be deleted; the member must release the claim first.
+3. Every admin request sends `x-admin-token`. `Backend/middleware/verifyAdmin.js` hashes it and compares it with the room's stored hash.
+4. The admin dashboard loads `GET /api/admin/rooms/:code`, which is the only endpoint that returns member email and phone. It is handled by `adminController.js`.
+5. Adding or deleting workshops and roles uses plain SQL in `adminController.js`. A role or workshop with claims cannot be deleted; the member must release the claim first.
 
 ## File map
 
@@ -87,7 +87,7 @@ Two people can tap the last seat together. The role row is locked before the cou
 rolecall/
   README.md
   .gitignore
-  client/
+  Frontend/
     package.json
     .env.example
     index.html
@@ -95,25 +95,59 @@ rolecall/
     vercel.json              # SPA fallback for /rooms/:code and /admin/:code
     public/favicon.svg
     src/
-      main.jsx               # React root, router, QueryClient
-      App.jsx                # home, board, admin, and 404 routes
-      Board.jsx              # join form, workshops, polling, feedback
-      RoleCard.jsx           # capacity, claimants, claim/release button
-      Admin.jsx              # admin gate, dashboard, members table
-      AdminWorkshop.jsx      # one workshop, its roles, add/delete controls
-      adminToken.js          # browser-local admin key storage
-      api.js                 # fetch wrapper and API functions
-      styles.js              # shared Tailwind button/badge classes
+      main.jsx               # React root and providers
+      App.jsx                # route table
       index.css              # Tailwind import and design tokens
-  server/
+      api/
+        client.js            # base URL, JSON headers, fetch error handling
+        rooms.js             # room and board requests
+        roles.js             # claim and release requests
+        admin.js             # admin dashboard requests
+      hooks/
+        useBoard.js          # board query plus join/claim/release mutations
+        useCreateRoom.js     # room creation mutation
+        useAdmin.js          # admin query and workshop/role mutations
+        useStoredMember.js   # browser-local member identity
+        useAdminToken.js     # browser-local admin key
+      Context/
+        QueryProvider.jsx    # TanStack Query client/provider
+      components/
+        Wordmark.jsx
+        RoleCard.jsx         # capacity, claimants, claim/release button
+        AdminWorkshop.jsx    # one workshop, its roles, add/delete controls
+        AdminKeyForm.jsx     # admin key gate
+      Pages/
+        Home.jsx
+        Board.jsx            # join form, workshops, polling, feedback
+        Admin.jsx            # admin dashboard and members table
+        NotFound.jsx
+      data/
+        constants.js         # demo code and polling interval
+        styles.js            # shared Tailwind button/badge/field classes
+  Backend/
     package.json
     .env.example
-    index.js                 # Express setup, room/member/claim routes
-    admin.js                 # admin auth middleware and admin routes
-    auth.js                  # hashing, room-code, and token helpers
-    db.js                    # pg pool
-    claims.js                # claim transaction and release query
-    roomBoard.js             # builds the public board payload
+    server.js                # app entry: CORS, JSON, routes, error handlers
+    config/
+      env.js                 # dotenv, port, origins, database settings
+      db.js                  # pg pool
+      security.js            # hashing, room-code, and token helpers
+    middleware/
+      asyncHandler.js        # forward rejected promises to Express
+      errorHandler.js        # JSON 404 and 500 responses
+      verifyMember.js        # x-member-token lookup
+      verifyAdmin.js         # x-admin-token check
+      validate.js            # room, join, workshop, role validation
+    routes/
+      health.js
+      rooms.js
+      roles.js
+      admin.js               # admin router with verifyAdmin attached
+    controllers/
+      healthController.js
+      roomsController.js     # room creation, board load, joining
+      rolesController.js     # claim transaction and release query
+      adminController.js     # admin room view, workshop/role CRUD
     schema.sql
     seed.sql
     smoke-test.mjs           # 41 API checks, including the last-seat race
@@ -133,15 +167,15 @@ rolecall/
 
    ```bash
    createdb rolecall
-   psql -d rolecall -f server/schema.sql
-   psql -d rolecall -f server/seed.sql
+   psql -d rolecall -f Backend/schema.sql
+   psql -d rolecall -f Backend/seed.sql
    ```
 
    With a hosted URL, pass the connection string instead:
 
    ```bash
-   psql "$DATABASE_URL" -f server/schema.sql
-   psql "$DATABASE_URL" -f server/seed.sql
+   psql "$DATABASE_URL" -f Backend/schema.sql
+   psql "$DATABASE_URL" -f Backend/seed.sql
    ```
 
    `schema.sql` is safe to re-run on a database created by the earlier version: it adds the new admin/contact columns with `alter table ... add column if not exists`. `seed.sql` only inserts `DEMO-1234` when it is absent, and adds the documented demo admin key if the old demo row had none.
@@ -149,7 +183,7 @@ rolecall/
 2. Start the API:
 
    ```bash
-   cd server
+   cd Backend
    npm install
    cp .env.example .env      # Windows: copy .env.example .env
    # set DATABASE_URL in .env
@@ -161,7 +195,7 @@ rolecall/
 3. Start the client in another terminal:
 
    ```bash
-   cd client
+   cd Frontend
    npm install
    cp .env.example .env      # VITE_API_URL=http://localhost:4000
    npm run dev
@@ -173,11 +207,11 @@ rolecall/
 
 | File | Variable | Purpose |
 |---|---|---|
-| `server/.env` | `DATABASE_URL` | PostgreSQL connection string |
-| `server/.env` | `PORT` | API port, default `4000` |
-| `server/.env` | `CLIENT_ORIGIN` | Allowed browser origin, e.g. `http://localhost:5173` |
-| `server/.env` | `PGSSL` | Optional `true` when a host needs SSL but the URL does not say so |
-| `client/.env` | `VITE_API_URL` | API origin, e.g. `http://localhost:4000` |
+| `Backend/.env` | `DATABASE_URL` | PostgreSQL connection string |
+| `Backend/.env` | `PORT` | API port, default `4000` |
+| `Backend/.env` | `CLIENT_ORIGIN` | Allowed browser origin, e.g. `http://localhost:5173` |
+| `Backend/.env` | `PGSSL` | Optional `true` when a host needs SSL but the URL does not say so |
+| `Frontend/.env` | `VITE_API_URL` | API origin, e.g. `http://localhost:4000` |
 
 Real `.env` files are ignored by git; only `.env.example` files are committed.
 
@@ -221,10 +255,10 @@ Each claims row is one occupied seat. Open seats are derived as `capacity - coun
 
 ## What was actually checked
 
-- **API smoke test:** `cd server && npm run smoke` against local PostgreSQL 18 — **41/41 passed**. It covers health, the seeded board, room creation and admin keys, admin authorization, workshop/role creation, public-board privacy, joining with name/email/phone, invalid contact fields, missing/invalid tokens, claiming, duplicate claims, a full role, foreign release, own release, the simultaneous last-seat race (one `201`, one `409`, exactly one row), admin contact visibility, and the refusal to delete a role or workshop that still has claims.
+- **API smoke test:** `cd Backend && npm run smoke` against local PostgreSQL 18 — **41/41 passed**. It covers health, the seeded board, room creation and admin keys, admin authorization, workshop/role creation, public-board privacy, joining with name/email/phone, invalid contact fields, missing/invalid tokens, claiming, duplicate claims, a full role, foreign release, own release, the simultaneous last-seat race (one `201`, one `409`, exactly one row), admin contact visibility, and the refusal to delete a role or workshop that still has claims.
 - **Browser walkthrough:** Chrome driven through isolated browser contexts — **22/22 checks passed**: create a room, add a workshop and a two-seat role, open the public board, join with contact details, claim a seat, reopen the admin dashboard, see the member's contact details and role, reveal the admin key, claim the demo Explainer seat in a second context, release it, reject a bad email inline, and check mobile layouts. No browser console errors.
 - **Mobile layout:** 390 × 844 viewport, no page-level horizontal overflow on the board or admin dashboard. Screenshot in `docs/board-mobile.png`.
-- **Production build:** `cd client && npm run build` completed; Vite output was 333.85 kB JS (102.08 kB gzipped) and 24.56 kB CSS (5.84 kB gzipped).
+- **Production build:** `cd Frontend && npm run build` completed; Vite output was 334.87 kB JS (103.18 kB gzipped) and 24.56 kB CSS (5.84 kB gzipped).
 - **Seed idempotency:** ran `schema.sql` and `seed.sql` again after the changes; still one demo room, one workshop, three roles, and the demo admin key.
 
 **Not checked:** a hosted deployment (no hosting credentials were available while building), Safari/Firefox, load testing, or abuse/rate-limit behaviour. The browser walkthrough was a one-off script run during the build; the repeatable test committed to the repo is the API smoke test.
@@ -247,12 +281,12 @@ Future work, deliberately left out: organiser accounts and login, member profile
 
 The app is ready for the existing Vercel + Render + Neon setup. Order matters because each side needs the other's final URL.
 
-1. **Neon:** create a project and copy the connection string. In the Neon SQL editor, run the contents of `server/schema.sql`, then `server/seed.sql`.
-2. **Render:** create a Web Service from this repository with **root directory `server`**, build command `npm install`, start command `npm start`, and health check path `/health`.
+1. **Neon:** create a project and copy the connection string. In the Neon SQL editor, run the contents of `Backend/schema.sql`, then `Backend/seed.sql`.
+2. **Render:** create a Web Service from this repository with **root directory `Backend`**, build command `npm install`, start command `npm start`, and health check path `/health`.
    - Set `DATABASE_URL` to the Neon string.
    - Set `CLIENT_ORIGIN` to the Vercel URL once it exists. Until then, use a placeholder and update it after step 3.
    - A Neon URL is detected automatically for SSL. If another host needs SSL, set `PGSSL=true`.
-3. **Vercel:** import the repository with **root directory `client`**, framework Vite, build command `npm run build`, output directory `dist`. Set `VITE_API_URL` to the Render URL (no trailing slash). `client/vercel.json` supplies the SPA rewrite so direct `/rooms/DEMO-1234` and `/admin/DEMO-1234` links work.
+3. **Vercel:** import the repository with **root directory `Frontend`**, framework Vite, build command `npm run build`, output directory `dist`. Set `VITE_API_URL` to the Render URL (no trailing slash). `Frontend/vercel.json` supplies the SPA rewrite so direct `/rooms/DEMO-1234` and `/admin/DEMO-1234` links work.
 4. Set Render's `CLIENT_ORIGIN` to the final Vercel origin and redeploy the API. CORS must match exactly.
 5. Open the hosted board, create a room, and run the two-browser walkthrough. Replace the live links at the top of this README. For the seeded room, the admin key is `demo-admin-key-2026`.
 
@@ -278,19 +312,19 @@ The same idea applies to deletion: an admin deleting a role or workshop locks th
 
 - **Why use this alongside WhatsApp?** Chat is for discussing the event. This board answers one specific question in one glance: which role still needs a person, and how many?
 - **Why store claims separately?** A claim links one member to one role. Asha can take two roles, and a role can have several members, so each link is its own row.
-- **What if two people take the last seat together?** The server locks the role row during the check and insert. The second request waits, then sees the updated count. I tested it with simultaneous requests in `server/smoke-test.mjs`, not just one-after-another clicking.
+- **What if two people take the last seat together?** The server locks the role row during the check and insert. The second request waits, then sees the updated count. I tested it with simultaneous requests in `Backend/smoke-test.mjs`, not just one-after-another clicking.
 - **Why not put email and phone on the public board?** The board is visible to anyone with the room code. Contact details are personal data, so they go only through the admin endpoint, which requires a separate key. I also check that the public payload does not contain the test email or phone.
 - **Why TanStack Query?** It handles server state without a hand-written loading/error/refetch layer: queries cache the board, mutations invalidate that cache after a claim, and the admin dashboard refreshes after every workshop or role change. The server stays the source of truth.
-- **Why Tailwind?** It keeps the styling next to the component and makes the open/full states easy to read in the JSX. The design tokens live in `client/src/index.css`, so colours and fonts are changed in one place.
+- **Why Tailwind?** It keeps the styling next to the component and makes the open/full states easy to read in the JSX. The design tokens live in `Frontend/src/index.css`, so colours and fonts are changed in one place.
 - **How was AI used?** This MVP was built from a one-day plan with an AI coding assistant. The assistant generated most of the React, Express, and SQL implementation. The human decisions were the scope, the open-seat emphasis, the contact-field privacy rule, and keeping the admin flow small. The result was verified with the smoke test, a browser walkthrough, and a production build — see “What was actually checked” above. Before submitting, replace this paragraph with one concrete change you personally made or one bug you caught, so the answer is specific.
 
 ## Scripts
 
 | Location | Command | Does |
 |---|---|---|
-| `server/` | `npm run dev` | Start Express with Node watch mode |
-| `server/` | `npm start` | Start Express for hosting |
-| `server/` | `npm run smoke` | Run the 41-check API test |
-| `client/` | `npm run dev` | Start Vite |
-| `client/` | `npm run build` | Build production assets to `dist/` |
-| `client/` | `npm run preview` | Preview the production build |
+| `Backend/` | `npm run dev` | Start Express with Node watch mode |
+| `Backend/` | `npm start` | Start Express for hosting |
+| `Backend/` | `npm run smoke` | Run the 41-check API test |
+| `Frontend/` | `npm run dev` | Start Vite |
+| `Frontend/` | `npm run build` | Build production assets to `dist/` |
+| `Frontend/` | `npm run preview` | Preview the production build |

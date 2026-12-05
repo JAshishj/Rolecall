@@ -1,29 +1,19 @@
 import { useState } from 'react'
-import { Link, Route, Routes, useNavigate } from 'react-router-dom'
-import { useMutation } from '@tanstack/react-query'
-import Admin from './Admin.jsx'
-import Board from './Board.jsx'
-import { createRoom } from './api.js'
-import { saveAdminToken } from './adminToken.js'
-import { badgeBase, buttonStyles } from './styles.js'
+import { Link, useNavigate } from 'react-router-dom'
+import Wordmark from '../components/Wordmark.jsx'
+import { DEMO_ROOM_CODE } from '../data/constants.js'
+import { badgeBase, buttonStyles } from '../data/styles.js'
+import { saveAdminToken } from '../hooks/useAdminToken.js'
+import { useCreateRoom } from '../hooks/useCreateRoom.js'
 
-function Wordmark() {
-  return (
-    <span className="font-display text-[1.6rem] font-bold tracking-[-0.03em]">
-      RoleCall<span className="text-open">.</span>
-    </span>
-  )
-}
-
-function Home() {
+export default function Home() {
   const navigate = useNavigate()
   const [code, setCode] = useState('')
   const [codeError, setCodeError] = useState('')
   const [roomName, setRoomName] = useState('')
   const [createError, setCreateError] = useState('')
 
-  const createRoomMutation = useMutation({
-    mutationFn: (name) => createRoom(name),
+  const createRoomMutation = useCreateRoom({
     onSuccess: (data) => {
       saveAdminToken(data.room.code, data.adminToken)
       navigate(`/admin/${data.room.code}`)
@@ -72,11 +62,11 @@ function Home() {
             &ldquo;needs one explainer&rdquo; before the session starts.
           </p>
           <div className="mt-7 flex flex-wrap items-center gap-4 max-sm:flex-col max-sm:items-start">
-            <Link className={buttonStyles.primary} to="/rooms/DEMO-1234">
+            <Link className={buttonStyles.primary} to={`/rooms/${DEMO_ROOM_CODE}`}>
               Open the demo board
             </Link>
             <span className="text-[0.86rem] text-muted">
-              Demo code <code className="font-semibold text-ink">DEMO-1234</code>
+              Demo code <code className="font-semibold text-ink">{DEMO_ROOM_CODE}</code>
             </span>
           </div>
         </div>
@@ -88,7 +78,7 @@ function Home() {
           <span className="pointer-events-none absolute inset-2 rounded-xl border border-dashed border-line" />
           <div className="relative flex justify-between gap-3 px-1 pb-3.5 pt-0.5 text-[0.78rem] font-bold uppercase tracking-[0.08em] text-muted">
             <span>Figma workshop</span>
-            <span className="font-mono tracking-[0.02em]">DEMO-1234</span>
+            <span className="font-mono tracking-[0.02em]">{DEMO_ROOM_CODE}</span>
           </div>
           <div className="relative mt-2 flex items-center justify-between gap-3 rounded-[11px] border border-open-line bg-open-soft px-3.5 py-3 shadow-[inset_4px_0_0_var(--color-open)]">
             <div>
@@ -133,7 +123,7 @@ function Home() {
                   setCode(event.target.value)
                   setCodeError('')
                 }}
-                placeholder="DEMO-1234"
+                placeholder={DEMO_ROOM_CODE}
                 autoComplete="off"
                 spellCheck="false"
                 className="min-w-0 flex-1 rounded-[10px] border border-[#4b453c] bg-[#f8f3e9] px-3.5 py-3 text-base uppercase tracking-[0.06em] text-ink"
@@ -200,38 +190,5 @@ function Home() {
         <span>Create a room, add workshops, then share the board code.</span>
       </footer>
     </main>
-  )
-}
-
-function NotFound() {
-  return (
-    <main className="mx-auto w-full max-w-[1128px] px-6 py-7 pb-8">
-      <header className="border-b border-line pb-[18px]">
-        <Link className="font-display text-[1.6rem] font-bold tracking-[-0.03em] text-ink no-underline" to="/">
-          RoleCall<span className="text-open">.</span>
-        </Link>
-      </header>
-      <section className="max-w-[640px] py-[clamp(48px,10vw,96px)]">
-        <p className="mb-2 text-[0.72rem] font-bold uppercase tracking-[0.12em] text-open">404</p>
-        <h1 className="mb-3.5 text-[clamp(2rem,4.5vw,3rem)] leading-[1.05]">That page is not on the board.</h1>
-        <p className="max-w-[54ch] text-[1.08rem] leading-[1.62] text-ink-soft">
-          Head back home and open the demo, or use the room code your organiser shared.
-        </p>
-        <Link className={`${buttonStyles.primary} mt-6`} to="/">
-          Back to RoleCall
-        </Link>
-      </section>
-    </main>
-  )
-}
-
-export default function App() {
-  return (
-    <Routes>
-      <Route path="/" element={<Home />} />
-      <Route path="/rooms/:code" element={<Board />} />
-      <Route path="/admin/:code" element={<Admin />} />
-      <Route path="*" element={<NotFound />} />
-    </Routes>
   )
 }

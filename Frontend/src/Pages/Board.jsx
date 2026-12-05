@@ -1,23 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import RoleCard from './RoleCard.jsx'
-import { claimRole, getBoard, joinRoom, releaseRole } from './api.js'
-import { buttonStyles } from './styles.js'
-
-const POLL_MS = 5000
-
-function storageKey(code) {
-  return `rolecall:${code.toUpperCase()}`
-}
-
-function readMember(code) {
-  try {
-    return JSON.parse(localStorage.getItem(storageKey(code))) || null
-  } catch {
-    return null
-  }
-}
+import RoleCard from '../components/RoleCard.jsx'
+import { buttonStyles } from '../data/styles.js'
+import { useBoard } from '../hooks/useBoard.js'
+import { useStoredMember } from '../hooks/useStoredMember.js'
 
 function openSeatsIn(workshop) {
   return workshop.roles.reduce((total, role) => total + Math.max(0, role.capacity - role.claimants.length), 0)
@@ -26,10 +12,7 @@ function openSeatsIn(workshop) {
 export default function Board() {
   const { code = '' } = useParams()
   const roomCode = code.toUpperCase()
-  const queryClient = useQueryClient()
-  const roomKey = ['room', roomCode]
 
-  const [member, setMember] = useState(() => readMember(roomCode))
   const [notice, setNotice] = useState('')
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
@@ -37,8 +20,9 @@ export default function Board() {
   const [joinError, setJoinError] = useState('')
   const nameInput = useRef(null)
 
+  const { member, saveMember, forgetMember } = useStoredMember(roomCode)
+
   useEffect(() => {
-    setMember(readMember(roomCode))
     setNotice('')
     setName('')
     setEmail('')
@@ -46,68 +30,41 @@ export default function Board() {
     setJoinError('')
   }, [roomCode])
 
-  const boardQuery = useQuery({
-    queryKey: roomKey,
-    queryFn: () => getBoard(roomCode),
-    refetchInterval: (query) => (query.state.data ? POLL_MS : false),
-    retry: (failureCount, error) => error.status !== 404 && failureCount < 1,
-  })
-
-  const board = boardQuery.data
-
-  function forgetMember(message) {
-    localStorage.removeItem(storageKey(roomCode))
-    setMember(null)
-    setNotice(message)
-  }
-
-  const joinMutation = useMutation({
-    mutationFn: (details) => joinRoom(roomCode, details),
-    onSuccess: (data, details) => {
-      const nextMember = { memberId: data.memberId, token: data.token, name: details.name }
-      localStorage.setItem(storageKey(roomCode), JSON.stringify(nextMember))
-      setMember(nextMember)
+  const { boardQuery, joinMutation, claimMutation, releaseMutation } = useBoard(roomCode, member, {
+    onJoinSuccess: (data, details) => {
+      saveMember({ memberId: data.memberId, token: data.token, name: details.name })
       setName('')
       setEmail('')
       setPhone('')
       setJoinError('')
       setNotice(`You are in as ${details.name}. Pick a role below.`)
-      queryClient.invalidateQueries({ queryKey: roomKey })
     },
-    onError: (error) => setJoinError(error.message),
-  })
-
-  const claimMutation = useMutation({
-    mutationFn: (role) => claimRole(role.id, member.token),
-    onSuccess: (_, role) => {
+    onJoinError: (error) => setJoinError(error.message),
+    onClaimSuccess: (_, role) => {
       setNotice(`Seat claimed. You are on ${role.name}.`)
-      queryClient.invalidateQueries({ queryKey: roomKey })
     },
-    onError: (error) => {
+    onClaimError: (error) => {
       if (error.status === 401) {
-        forgetMember('Your saved session expired. Add your name again to claim a seat.')
+        forgetMember()
+        setNotice('Your saved session expired. Add your name again to claim a seat.')
       } else {
         setNotice(error.message)
       }
-      queryClient.invalidateQueries({ queryKey: roomKey })
+    },
+    onReleaseSuccess: (_, role) => {
+      setNotice(`Released your ${role.name} seat. Someone else can take it now.`)
+    },
+    onReleaseError: (error) => {
+      if (error.status === 401) {
+        forgetMember()
+        setNotice('Your saved session expired. Add your name again to claim a seat.')
+      } else {
+        setNotice(error.message)
+      }
     },
   })
 
-  const releaseMutation = useMutation({
-    mutationFn: (role) => releaseRole(role.id, member.token),
-    onSuccess: (_, role) => {
-      setNotice(`Released your ${role.name} seat. Someone else can take it now.`)
-      queryClient.invalidateQueries({ queryKey: roomKey })
-    },
-    onError: (error) => {
-      if (error.status === 401) {
-        forgetMember('Your saved session expired. Add your name again to claim a seat.')
-      } else {
-        setNotice(error.message)
-      }
-      queryClient.invalidateQueries({ queryKey: roomKey })
-    },
-  })
+  const board = boardQuery.data
 
   const busyRoleId = claimMutation.isPending
     ? claimMutation.variables?.id
